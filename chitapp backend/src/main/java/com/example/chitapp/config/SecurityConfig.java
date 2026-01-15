@@ -8,7 +8,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -82,9 +81,8 @@ public class SecurityConfig {
 //        config.setAllowedOriginPatterns(List.of("http://localhost:5173"));
         config.setAllowedOriginPatterns(List.of(
                 "http://localhost:5173",
-                "http://10.53.194.1:5173"
+                "https://chit-app-frontend.vercel.app"   // ✅ ADDED FOR VERCEL
         ));
-
 
         // Methods allowed
         config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
