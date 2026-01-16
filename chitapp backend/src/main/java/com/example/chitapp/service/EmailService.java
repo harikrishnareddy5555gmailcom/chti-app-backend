@@ -1,19 +1,33 @@
 package com.example.chitapp.service;
 
-import jakarta.mail.internet.MimeMessage;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    private final WebClient webClient;
 
-    public EmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
+    @Value("${BREVO_API_KEY:}")
+    private String brevoApiKey;
+
+    @Value("${MAIL_FROM:}")
+    private String mailFrom;
+
+    @Value("${MAIL_FROM_NAME:Chit App}")
+    private String mailFromName;
+
+    public EmailService(WebClient.Builder webClientBuilder) {
+        this.webClient = webClientBuilder
+                .baseUrl("https://api.brevo.com/v3")
+                .build();
     }
 
     // =====================================================
@@ -22,15 +36,11 @@ public class EmailService {
     @Async
     public void sendSimpleMessage(String to, String subject, String text) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, false, "UTF-8");
+            Map<String, Object> payload = buildBasePayload(to, subject);
+            payload.put("textContent", text);
 
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(text, false); // plain text
+            sendBrevoRequest(payload);
 
-            mailSender.send(message);
         } catch (Exception e) {
             System.err.println("Simple Email Error: " + e.getMessage());
         }
@@ -42,15 +52,11 @@ public class EmailService {
     @Async
     public void sendHtmlMail(String to, String subject, String htmlBody) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, false, "UTF-8");
+            Map<String, Object> payload = buildBasePayload(to, subject);
+            payload.put("htmlContent", htmlBody);
 
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(htmlBody, true); // html
+            sendBrevoRequest(payload);
 
-            mailSender.send(message);
         } catch (Exception e) {
             System.err.println("HTML Email Error: " + e.getMessage());
         }
@@ -81,21 +87,59 @@ public class EmailService {
             String fileName
     ) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(htmlBody, true);
+            Map<String, Object> payload = buildBasePayload(to, subject);
+            payload.put("htmlContent", htmlBody);
 
             if (attachment != null && fileName != null) {
-                helper.addAttachment(fileName, new ByteArrayResource(attachment));
+                String base64 = Base64.getEncoder().encodeToString(attachment);
+
+                Map<String, Object> attachmentObj = new HashMap<>();
+                attachmentObj.put("name", fileName);
+                attachmentObj.put("content", base64);
+
+                payload.put("attachment", List.of(attachmentObj));
             }
 
-            mailSender.send(message);
+            sendBrevoRequest(payload);
+
         } catch (Exception e) {
             System.err.println("Email Error: " + e.getMessage());
         }
+    }
+
+    // =====================================================
+    // ✅ Helpers
+    // =====================================================
+    private Map<String, Object> buildBasePayload(String to, String subject) {
+        if (brevoApiKey == null || brevoApiKey.isBlank()) {
+            throw new RuntimeException("BREVO_API_KEY is missing in environment variables");
+        }
+        if (mailFrom == null || mailFrom.isBlank()) {
+            throw new RuntimeException("MAIL_FROM is missing in environment variables");
+        }
+
+        Map<String, Object> payload = new HashMap<>();
+
+        Map<String, Object> sender = new HashMap<>();
+        sender.put("name", mailFromName);
+        sender.put("email", mailFrom);
+
+        payload.put("sender", sender);
+
+        payload.put("to", List.of(Map.of("email", to)));
+        payload.put("subject", subject);
+
+        return payload;
+    }
+
+    private void sendBrevoRequest(Map<String, Object> payload) {
+        webClient.post()
+                .uri("/smtp/email")
+                .header("api-key", brevoApiKey)
+                .header("Content-Type", "application/json")
+                .bodyValue(payload)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
     }
 }
