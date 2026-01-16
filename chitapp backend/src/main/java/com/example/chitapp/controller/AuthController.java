@@ -4,6 +4,7 @@ import com.example.chitapp.entity.User;
 import com.example.chitapp.repository.UserRepository;
 import com.example.chitapp.service.EmailService;
 import com.example.chitapp.util.JwtUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.*;
@@ -26,6 +27,9 @@ public class AuthController {
     private final JwtUtil jwtUtil;
     private final EmailService emailService;
 
+    @Value("${frontend.url}")
+    private String frontendUrl;
+
     public AuthController(AuthenticationManager authenticationManager,
                           UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
@@ -38,7 +42,7 @@ public class AuthController {
         this.emailService = emailService;
     }
 
-    // ✅ NEW: GET CURRENT LOGGED-IN USER INFO (NULL SAFE)
+    // ===================== ME =====================
     @GetMapping("/me")
     public ResponseEntity<?> me(Principal principal) {
         if (principal == null || principal.getName() == null) {
@@ -46,13 +50,11 @@ public class AuthController {
                     .body(Map.of("error", "Unauthorized"));
         }
 
-        // ✅ normalize email
         String email = principal.getName().trim().toLowerCase();
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found: " + email));
 
-        // ✅ DO NOT USE Map.of() here (can crash if any null)
         Map<String, Object> body = new HashMap<>();
         body.put("id", user.getId());
         body.put("fullName", user.getFullName() != null ? user.getFullName() : "User");
@@ -67,7 +69,6 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest req) {
 
-        // ✅ SAFE NORMALIZATION (does NOT break existing users)
         String email = req.getEmail().trim().toLowerCase();
 
         if (userRepository.findByEmail(email).isPresent()) {
@@ -114,8 +115,6 @@ public class AuthController {
             body.put("email", user.getEmail());
             body.put("role", "ROLE_" + user.getRole().name());
             body.put("fullName", user.getFullName() != null ? user.getFullName() : "User");
-
-            // ✅ IMPORTANT: store id so frontend can use (announcements / notifications etc.)
             body.put("id", user.getId());
 
             return ResponseEntity.ok(body);
@@ -140,11 +139,16 @@ public class AuthController {
         String oldPassword = request.get("oldPassword");
         String newPassword = request.get("newPassword");
 
+        if (newPassword == null || newPassword.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "New password is required"));
+        }
+
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         if (!passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            return ResponseEntity.badRequest()
                     .body(Map.of("error", "Current password is incorrect"));
         }
 
@@ -168,7 +172,7 @@ public class AuthController {
         user.setResetTokenExpiry(LocalDateTime.now().plusMinutes(15));
         userRepository.save(user);
 
-        String resetLink = "http://localhost:5173/reset-password?token=" + token;
+        String resetLink = frontendUrl + "/reset-password?token=" + token;
 
         emailService.sendSimpleMessage(
                 user.getEmail(),
@@ -186,10 +190,16 @@ public class AuthController {
         String token = request.get("token");
         String newPassword = request.get("newPassword");
 
+        if (token == null || newPassword == null || newPassword.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Token and new password are required"));
+        }
+
         User user = userRepository.findByResetToken(token)
                 .orElseThrow(() -> new RuntimeException("Invalid or expired reset token"));
 
-        if (user.getResetTokenExpiry().isBefore(LocalDateTime.now())) {
+        if (user.getResetTokenExpiry() == null ||
+                user.getResetTokenExpiry().isBefore(LocalDateTime.now())) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Reset link has expired"));
         }
