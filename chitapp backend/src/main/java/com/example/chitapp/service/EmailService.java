@@ -126,20 +126,38 @@ public class EmailService {
 
         payload.put("sender", sender);
 
+        // ✅ replyTo (recommended)
+        Map<String, Object> replyTo = new HashMap<>();
+        replyTo.put("email", mailFrom);
+        replyTo.put("name", mailFromName);
+        payload.put("replyTo", replyTo);
+
+        // ✅ receiver
         payload.put("to", List.of(Map.of("email", to)));
+
         payload.put("subject", subject);
 
         return payload;
     }
 
     private void sendBrevoRequest(Map<String, Object> payload) {
-        webClient.post()
-                .uri("/smtp/email")
-                .header("api-key", brevoApiKey)
-                .header("Content-Type", "application/json")
-                .bodyValue(payload)
-                .retrieve()
-                .bodyToMono(String.class)
-                .block();
+        try {
+            String response = webClient.post()
+                    .uri("/smtp/email")
+                    .header("api-key", brevoApiKey)
+                    .header("accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .bodyValue(payload)
+                    .retrieve()
+                    .bodyToMono(String.class)
+                    .block();
+
+            if (response != null) {
+                System.out.println("Brevo Email Response: " + response);
+            }
+        } catch (Exception e) {
+            System.err.println("Brevo API Error: " + e.getMessage());
+            throw e;
+        }
     }
 }
