@@ -28,6 +28,7 @@ public class DataInitializer {
                         .build();
                 userRepository.save(admin);
                 System.out.println("✅ Manual Admin created: ha9502008950@gmail.com /admin123");
+                System.out.println("✅ Manual Admin created: ha9502008950@gmail.com /admin123");
             }
         };
     }
